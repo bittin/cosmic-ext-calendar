@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use crate::config::{AppTheme, Config};
 use crate::features::accounts::{self as accounts_feature, AccountsAction};
 use crate::features::calendar::{
     CalendarAction, CalendarAnchor, CalendarMessage, CalendarSlot, EventSelection, LocalCalendar,
@@ -16,17 +17,15 @@ use crate::features::event::state::EventEditorState;
 use crate::features::event::EventMessage;
 use crate::features::ics::IcsMessage;
 use crate::fl;
-use crate::config::{AppTheme, Config};
 use crate::shared::ids::{CalendarId, EventId};
 use crate::shared::storage::LocalStorage;
-use cosmic::app::context_drawer;
 use cosmic::cosmic_config::{self, CosmicConfigEntry};
 use cosmic::iced::alignment::{Horizontal, Vertical};
-use cosmic::iced::{Alignment, Length, Subscription, window};
+use cosmic::iced::{window, Alignment, Length, Subscription};
 use cosmic::prelude::*;
 use cosmic::theme::spacing;
-use cosmic::widget::{color_picker::ColorPickerUpdate, segmented_button::SingleSelect};
 use cosmic::widget::{self, about::About, menu, nav_bar};
+use cosmic::widget::{color_picker::ColorPickerUpdate, segmented_button::SingleSelect};
 use cosmic::{cosmic_theme, theme};
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
@@ -195,10 +194,7 @@ impl cosmic::Application for AppModel {
     }
 
     /// Initializes the application with any given flags and startup commands.
-    fn init(
-        core: cosmic::Core,
-        flags: Self::Flags,
-    ) -> (Self, Task<cosmic::Action<Self::Message>>) {
+    fn init(core: cosmic::Core, flags: Self::Flags) -> (Self, Task<cosmic::Action<Self::Message>>) {
         let nav = nav_bar::Model::default();
 
         let tabs = widget::segmented_button::Model::builder()
@@ -395,14 +391,12 @@ impl cosmic::Application for AppModel {
             .name(fl!("create-event"))
             .on_press(self.new_event_message());
 
-        vec![
-            widget::tooltip(
-                create_event,
-                widget::text(fl!("create-event")),
-                widget::tooltip::Position::Bottom,
-            )
-            .into(),
-        ]
+        vec![widget::tooltip(
+            create_event,
+            widget::text(fl!("create-event")),
+            widget::tooltip::Position::Bottom,
+        )
+        .into()]
     }
 
     fn footer<'a>(&'a self) -> Option<Element<'a, Self::Message>> {
@@ -515,10 +509,10 @@ impl cosmic::Application for AppModel {
 
         Some(
             widget::container(footer)
-            .class(cosmic::theme::Container::Card)
-            .padding(spacing().space_xxxs)
-            .width(Length::Fill)
-            .into(),
+                .class(cosmic::theme::Container::Card)
+                .padding(spacing().space_xxxs)
+                .width(Length::Fill)
+                .into(),
         )
     }
 
@@ -527,56 +521,36 @@ impl cosmic::Application for AppModel {
         Some(&self.nav)
     }
 
-    fn nav_bar(&self) -> Option<Element<'_, cosmic::Action<Message>>> {
-        self.nav_model()?;
-        Some(self.sidebar_view())
+    fn nav_bar(&self) -> Element<'_, cosmic::Action<Message>> {
+        if self.nav_model().is_some() {
+            self.sidebar_view()
+        } else {
+            widget::space().into()
+        }
     }
 
     /// Display a context drawer if the context page is requested.
-    fn context_drawer<'a>(&'a self) -> Option<context_drawer::ContextDrawer<'a, Self::Message>> {
-        let mut drawer = match self.context_page {
+    fn context_drawer<'a>(&'a self) -> widget::ContextDrawer<'a, Self::Message> {
+        let content = match self.context_page {
             ContextPage::DayAgenda => {
                 let storage = self.storage.lock().unwrap();
-                context_drawer::context_drawer(
-                    self.calendar.day_agenda(&storage, self),
-                    Message::Calendar(CalendarMessage::CloseDayAgenda),
-                )
-                .title(fl!("month-day-agenda"))
+                self.calendar.day_agenda(&storage, self)
             }
-            ContextPage::Settings => context_drawer::context_drawer(
-                self.settings_view(),
-                Message::ToggleContextPage(ContextPage::Settings),
-            )
-            .title(fl!("settings")),
-            ContextPage::Accounts => context_drawer::context_drawer(
-                accounts_feature::view::accounts_view(self),
-                Message::ToggleContextPage(ContextPage::Accounts),
-            )
-            .title(fl!("accounts")),
-            ContextPage::IcsImport => context_drawer::context_drawer(
-                self.ics_import_view(),
-                Message::ToggleContextPage(ContextPage::IcsImport),
-            )
-            .title(fl!("import-ics")),
-            ContextPage::Shortcuts => context_drawer::context_drawer(
-                shortcuts::view(),
-                Message::ToggleContextPage(ContextPage::Shortcuts),
-            )
-            .title(fl!("keyboard-shortcuts")),
-            ContextPage::About => context_drawer::about(
-                &self.about,
-                |url| Message::LaunchUrl(url.to_owned()),
-                Message::ToggleContextPage(ContextPage::About),
-            )
-            .title(fl!("about")),
-            ContextPage::ArchivedCalendars => context_drawer::context_drawer(
-                self.archived_calendars_view(),
-                Message::ToggleContextPage(ContextPage::ArchivedCalendars),
-            )
-            .title(fl!("archived-calendars")),
+            ContextPage::Settings => self.settings_view(),
+            ContextPage::Accounts => accounts_feature::view::accounts_view(self),
+            ContextPage::IcsImport => self.ics_import_view(),
+            ContextPage::Shortcuts => shortcuts::view(),
+            ContextPage::About => {
+                widget::about(&self.about, |url| Message::LaunchUrl(url.to_owned()))
+            }
+            ContextPage::ArchivedCalendars => self.archived_calendars_view(),
         };
-        drawer.content = widget::toaster(&self.toasts, drawer.content);
-        Some(drawer)
+
+        widget::context_drawer(
+            widget::toaster(&self.toasts, content),
+            Message::ToggleContextPage(self.context_page),
+        )
+        .title(self.context_page.title())
     }
 
     /// Displays calendar creation, calendar deletion confirmation, or the event editor.
@@ -672,9 +646,7 @@ impl cosmic::Application for AppModel {
 
         let content = widget::column(vec![tabs, active_tab]).spacing(spacing().space_xxs);
         let calendar = self.attach_calendar_popup(content, None);
-        if self.core.window.show_context
-            || self.editing_event.is_some()
-            || self.calendar_form.is_some()
+        if self.core.show_context() || self.editing_event.is_some() || self.calendar_form.is_some()
         {
             calendar
         } else {
@@ -724,7 +696,7 @@ impl cosmic::Application for AppModel {
             Message::Accounts(action) => return self.update_accounts(action),
             Message::MenuSurface(action) => return cosmic::surface::surface_task(action),
             Message::ToggleContextPage(context_page) => {
-                if self.context_page == context_page && self.core.window.show_context {
+                if self.context_page == context_page && self.core.show_context() {
                     if !self.close_day_agenda() {
                         self.core.set_show_context(false);
                     }
@@ -813,7 +785,7 @@ impl cosmic::Application for AppModel {
         if self.calendar_popup.take().is_some() {
             return Task::none();
         }
-        if self.core.window.show_context {
+        if self.core.show_context() {
             return match self.context_page {
                 ContextPage::DayAgenda => {
                     cosmic::task::message(Message::Calendar(CalendarMessage::CloseDayAgenda))
@@ -888,7 +860,10 @@ impl AppModel {
                 CalendarKey::Local(id) => storage
                     .get_calendar(id)
                     .map(|calendar| calendar.name.clone()),
-                CalendarKey::Remote { account_id, ref calendar_id } => storage
+                CalendarKey::Remote {
+                    account_id,
+                    ref calendar_id,
+                } => storage
                     .remote_calendars(account_id)
                     .iter()
                     .find(|calendar| calendar.id == *calendar_id)
@@ -1052,9 +1027,13 @@ impl AppModel {
             }
         };
         if matches!(event.calendar, CalendarKey::Remote { .. }) {
-            let destination = storage.list_calendars().into_iter()
+            let destination = storage
+                .list_calendars()
+                .into_iter()
                 .min_by(|a, b| (!a.visible, &a.name, a.id).cmp(&(!b.visible, &b.name, b.id)))
-                .ok_or_else(|| crate::Error::Storage("destination calendar no longer exists".into()))?;
+                .ok_or_else(|| {
+                    crate::Error::Storage("destination calendar no longer exists".into())
+                })?;
             event.calendar = CalendarKey::Local(destination.id);
             event.source = crate::features::calendar_management::model::Source::Local;
         }
@@ -1127,7 +1106,10 @@ impl AppModel {
     }
 
     fn event_is_editable(&self, id: EventId) -> bool {
-        self.storage.lock().unwrap().get_event(id)
+        self.storage
+            .lock()
+            .unwrap()
+            .get_event(id)
             .is_some_and(|event| matches!(event.calendar, CalendarKey::Local(_)))
     }
 
@@ -1178,7 +1160,7 @@ impl AppModel {
             || self.window_width / self.core.scale_factor() < 1_000.0;
         if self.core.window.context_is_overlay != overlay {
             self.core.window.context_is_overlay = overlay;
-            self.core.set_show_context(self.core.window.show_context);
+            self.core.set_show_context(self.core.show_context());
         }
     }
 
@@ -1263,7 +1245,9 @@ impl AppModel {
         let online_enabled = !self.config.photon_endpoint.is_empty();
         let endpoint = self.photon_endpoint_input();
         let valid_endpoint = photon_api_url(endpoint);
-        let can_save = valid_endpoint.as_ref().is_some_and(|url| url.as_str() != self.config.photon_endpoint);
+        let can_save = valid_endpoint
+            .as_ref()
+            .is_some_and(|url| url.as_str() != self.config.photon_endpoint);
         let location_settings = widget::settings::section()
             .title(fl!("location-suggestions"))
             .add(widget::text::body(fl!("online-location-description")))
@@ -1309,7 +1293,13 @@ impl AppModel {
                         .on_press(Message::ToggleContextPage(ContextPage::Accounts)),
                 ),
         );
-        widget::settings::view_column(vec![accounts_section.into(), appearance.into(), section.into(), location_settings.into()]).into()
+        widget::settings::view_column(vec![
+            accounts_section.into(),
+            appearance.into(),
+            section.into(),
+            location_settings.into(),
+        ])
+        .into()
     }
 
     pub(crate) fn accounts(&self) -> &[accounts_feature::Account] {
@@ -1371,7 +1361,10 @@ impl AppModel {
         self.refresh_calendar_visibility();
     }
 
-    pub(crate) fn account_sync_status(&self, id: uuid::Uuid) -> Option<&accounts_feature::SyncStatus> {
+    pub(crate) fn account_sync_status(
+        &self,
+        id: uuid::Uuid,
+    ) -> Option<&accounts_feature::SyncStatus> {
         self.account_sync.get(&id)
     }
 
@@ -1381,19 +1374,24 @@ impl AppModel {
 
     fn sync_active_accounts(&mut self) -> Task<cosmic::Action<Message>> {
         use accounts_feature::{Error, SyncStatus};
-        let ids: Vec<_> = self.active_accounts.iter().copied().filter(|id| {
-            match self.account_sync.get(id) {
+        let ids: Vec<_> = self
+            .active_accounts
+            .iter()
+            .copied()
+            .filter(|id| match self.account_sync.get(id) {
                 None => true,
                 Some(SyncStatus::Finished(
                     at,
                     None | Some(Error::Failed | Error::StorageUnavailable),
-                )) => {
-                    at.elapsed() >= std::time::Duration::from_secs(300)
-                }
+                )) => at.elapsed() >= std::time::Duration::from_secs(300),
                 _ => false,
-            }
-        }).collect();
-        Task::batch(ids.into_iter().map(|id| self.sync_account(id)).collect::<Vec<_>>())
+            })
+            .collect();
+        Task::batch(
+            ids.into_iter()
+                .map(|id| self.sync_account(id))
+                .collect::<Vec<_>>(),
+        )
     }
 
     fn sync_account(&mut self, id: uuid::Uuid) -> Task<cosmic::Action<Message>> {
@@ -1403,7 +1401,12 @@ impl AppModel {
         {
             return Task::none();
         }
-        let Some(account) = self.accounts.iter().find(|account| account.id == id).cloned() else {
+        let Some(account) = self
+            .accounts
+            .iter()
+            .find(|account| account.id == id)
+            .cloned()
+        else {
             return Task::none();
         };
         self.next_account_sync += 1;
@@ -1418,9 +1421,14 @@ impl AppModel {
         );
         self.refresh_calendar_nav();
         let previous = self.storage.lock().unwrap().remote_sync_seed(id);
-        Task::perform(async move { accounts_feature::sync(&account, previous).await }, move |result| {
-            cosmic::action::app(Message::Accounts(AccountsAction::Synced(id, request_id, result)))
-        })
+        Task::perform(
+            async move { accounts_feature::sync(&account, previous).await },
+            move |result| {
+                cosmic::action::app(Message::Accounts(AccountsAction::Synced(
+                    id, request_id, result,
+                )))
+            },
+        )
     }
 
     fn photon_endpoint_input(&self) -> &str {
@@ -1460,7 +1468,12 @@ impl AppModel {
                 let storage = self.storage.lock().unwrap();
                 let mut calendars = storage.list_calendars();
                 calendars.sort_by(|a, b| a.name.cmp(&b.name));
-                crate::features::event::view::view(state, &calendars, &self.event_notes, &self.event_locations)
+                crate::features::event::view::view(
+                    state,
+                    &calendars,
+                    &self.event_notes,
+                    &self.event_locations,
+                )
             }
             None => widget::text::body("").into(),
         }
@@ -1590,6 +1603,19 @@ pub enum ContextPage {
     Settings,
     IcsImport,
     Shortcuts,
+}
+impl ContextPage {
+    fn title(&self) -> String {
+        match self {
+            ContextPage::About => fl!("about"),
+            ContextPage::Accounts => fl!("accounts"),
+            ContextPage::ArchivedCalendars => fl!("archived-calendars"),
+            ContextPage::DayAgenda => fl!("month-day-agenda"),
+            ContextPage::Settings => fl!("settings"),
+            ContextPage::IcsImport => fl!("import-ics"),
+            ContextPage::Shortcuts => fl!("keyboard-shortcuts"),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
