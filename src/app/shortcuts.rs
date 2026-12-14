@@ -416,7 +416,7 @@ impl AppModel {
             Scope::Archive
         } else if self.calendar_form.is_some() {
             Scope::CalendarForm
-        } else if self.core.window.show_context && self.context_page == ContextPage::IcsImport {
+        } else if self.core.show_context() && self.context_page == ContextPage::IcsImport {
             Scope::Import
         } else {
             Scope::Calendar
@@ -445,7 +445,7 @@ impl AppModel {
             }
             Dismiss | CloseDialog => return self.on_escape(),
             ToggleSidebar => {
-                if self.core.window.show_context && self.context_page == ContextPage::DayAgenda {
+                if self.core.show_context() && self.context_page == ContextPage::DayAgenda {
                     self.close_day_agenda();
                 }
                 self.core.nav_bar_set_toggled(!self.core.nav_bar_active());
